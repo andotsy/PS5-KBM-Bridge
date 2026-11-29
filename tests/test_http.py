@@ -52,6 +52,8 @@ try:
     assert st["runtime"]["pad"] == ""
 
     assert api("/api/profile?id=re2r&sens=14&invert_y=1&smooth_ms=999")[1]["ok"]
+    rt = api("/api/state")[1]["runtime"]
+    assert (rt["title"], rt["profile"], rt["mouse_dpad"]) == ("PPSA04289", "re2r", 0), rt
     p = prof("re2r")
     assert p["sens"] == 14 and p["invert_y"] == 1 and p["smooth_ms"] == 60
 

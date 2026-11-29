@@ -92,7 +92,9 @@ static void rt_json(KbmJson *j, const KbmRuntime *r) {
 void kbm_runtime_set_title(KbmRuntime *rt, const KbmConfig *c, const char *tid) {
     KbmResolved r;
     kbm_config_resolve(c, tid, &r);
-    snprintf(rt->title, sizeof(rt->title), "%s", tid ? tid : "");
+    /* Overlay and settings changes reapply the title already stored in rt. */
+    if (tid != rt->title)
+        snprintf(rt->title, sizeof(rt->title), "%s", tid ? tid : "");
     snprintf(rt->title_name, sizeof(rt->title_name), "%s", r.info.name);
     snprintf(rt->title_source, sizeof(rt->title_source), "%s", r.source);
     rt->native_suggested = r.native_suggested;

@@ -29,8 +29,7 @@ static void save(void) {
 }
 static void changed(void *u) {
     (void)u; ++changes;
-    char tid[12]; snprintf(tid, sizeof(tid), "%s", rt.title);
-    kbm_runtime_set_title(&rt, &cfg, tid);
+    kbm_runtime_set_title(&rt, &cfg, rt.title);
     rt.hz = kbm_config_effective_hz(&cfg);
     save();
 }
@@ -80,11 +79,12 @@ int main(int argc, char **argv) {
     }
     snprintf(rt.status, sizeof(rt.status), "active");
     rt.vda = 1; rt.receiver = 1;
-    snprintf(rt.title, sizeof(rt.title), "%s", argc > 3 ? argv[3] : "PPSA04289");   /* RE2 (2019), EU */
+    kbm_runtime_set_title(&rt, &cfg, argc > 3 ? argv[3] : "PPSA04289");   /* RE2 (2019), EU */
     snprintf(rt.ip, sizeof(rt.ip), "127.0.0.1");
     if (getenv("KBM_FAKE_PAD")) snprintf(rt.pad, sizeof(rt.pad), "Xbox One/Series");
     rt.kb_reports_5s = 12; rt.mouse_reports_5s = 480; rt.e2i_p50_us = 2100; rt.e2i_p95_us = 3900;
-    changed(NULL); changes = 0;
+    rt.hz = kbm_config_effective_hz(&cfg);
+    save();
     rt.autostart_avail = 1; rt.etahen = 1;
     KbmApi api = { &cfg, &rt, NULL, lk, ul, changed, cap_start, cap_cancel, do_stop, fake_autostart, fake_pointer, fake_layer, pdir, fake_retake, fake_diag };
     if (kbm_http_start(port, &api) != 0) { perror("kbm_http_start"); return 1; }
