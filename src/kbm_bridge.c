@@ -585,6 +585,36 @@ typedef struct {
     int f8_was, f9_was, f10_was, f11_was, f12_was;
 } KbmSinkCtx;
 
+/* Reopening an interrupt endpoint can leave a held key silent until it changes.
+ * Read the boot keyboard's current state once before servicing interrupts. */
+static void sync_keyboard(int fd, int iface, KbmSinkCtx *ctx) {
+    struct usb_ctl_request req = {0};
+    uint8_t report[8] = {0};
+    req.ucr_data = report;
+    req.ucr_request.bmRequestType = UT_READ_CLASS_INTERFACE;
+    req.ucr_request.bRequest = 0x01;        /* HID GET_REPORT */
+    USETW(req.ucr_request.wValue, 0x0100);  /* Input, report ID 0 (boot protocol) */
+    USETW(req.ucr_request.wIndex, (uint16_t)iface);
+    USETW(req.ucr_request.wLength, sizeof(report));
+    int rc = ioctl(fd, USB_DO_REQUEST, &req);
+    if (rc != 0 || req.ucr_actlen != sizeof(report)) {
+        KLOG("keyboard GET_REPORT iface=%d len=%u errno=%d, waiting for interrupt input\n",
+             iface, (unsigned)req.ucr_actlen, rc != 0 ? errno : 0);
+        return;
+    }
+    pthread_mutex_lock(&g_lock);
+    int accepted = kbm_keyboard_snapshot(&g_engine, ctx->owner, report, sizeof(report));
+    if (accepted) {
+        ctx->f8_was = g_engine.down[KBM_KEY_F8];
+        ctx->f9_was = g_engine.down[KBM_KEY_F9];
+        ctx->f10_was = g_engine.down[KBM_KEY_F10];
+        ctx->f11_was = g_engine.down[KBM_KEY_F11];
+        ctx->f12_was = g_engine.down[KBM_KEY_F12];
+    }
+    pthread_mutex_unlock(&g_lock);
+    KLOG("keyboard GET_REPORT iface=%d applied=%d\n", iface, accepted);
+}
+
 static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns) {
     KbmSinkCtx *c = (KbmSinkCtx *)user;
     int ok, active = 0, captured = -1;
@@ -779,6 +809,8 @@ static void *device_thread(void *arg) {
         if (l->keyboard_ep >= 0 && kbm_usbfs_open_ep(u, idx++, (uint8_t)l->keyboard_ep, KBM_KIND_KEYBOARD) != 0) { KLOG("FS_OPEN kb errno=%d\n", errno); goto done; }
         if (l->mouse_ep >= 0 && kbm_usbfs_open_ep(u, idx++, (uint8_t)l->mouse_ep, KBM_KIND_MOUSE) != 0) { KLOG("FS_OPEN mouse errno=%d\n", errno); goto done; }
     }
+    if ((g_injection_enabled || KBM_DIAG_ONLY) && l->keyboard_iface >= 0)
+        sync_keyboard(fd, l->keyboard_iface, &ctx);
     for (int i = 0; i < u->n_ep; ++i)
         if (kbm_usbfs_arm(u, i) < 0) { KLOG("initial arm %d errno=%d\n", i, errno); goto done; }
     KLOG("USB boot HID v" KBM_VERSION " ready: %s%s%s req=%u/%u%s\n", w->path,

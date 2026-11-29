@@ -103,6 +103,8 @@ void kbm_init(KbmEngine *e);
 void kbm_mapping_defaults(KbmMapping *m);  /* params only; out[] cleared */
 /* Return 1 on accepted report, 0 rejected/other owner. */
 int  kbm_keyboard(KbmEngine *e, int owner, const uint8_t *report, size_t n);
+/* Establish held input after opening a boot keyboard. Does not generate press edges. */
+int  kbm_keyboard_snapshot(KbmEngine *e, int owner, const uint8_t *report, size_t n);
 int  kbm_mouse(KbmEngine *e, int owner, const uint8_t *report, size_t n, uint64_t t_ns);
 void kbm_disconnect(KbmEngine *e, int owner);
 void kbm_reset_motion(KbmEngine *e);

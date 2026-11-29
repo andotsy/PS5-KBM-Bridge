@@ -661,6 +661,47 @@ static void test_two_devices(void) {
     assert(kbm_mouse(&e, 0, m_move, 4, 7000) == 1 && e.mouse_owner == 0);
 }
 
+static void test_keyboard_reconnect(void) {
+    static KbmConfig cfg;
+    kbm_config_defaults(&cfg);
+    KbmEngine e; kbm_init(&e); load_profile(&e, &cfg, "gta6");
+    KbmFrame frame;
+    kb(&e, 0, KBM_KEY_W, 0);
+    kbm_disconnect(&e, 0);
+    kbm_frame(&e, MS(1), &frame);
+    assert(frame.ly == 128);
+
+    /* W, F (enter car), F9 and the PS key were down when the receiver returned. */
+    uint8_t held[8] = {0x08, 0, KBM_KEY_W, 0x09, KBM_KEY_F9};
+    uint8_t rollover[8] = {0, 0, 1, 1, 1, 1, 1, 1};
+    assert(!kbm_keyboard_snapshot(&e, 0, held, 7));
+    assert(!kbm_keyboard_snapshot(&e, 0, rollover, sizeof(rollover)));
+    assert(e.keyboard_owner == -1);
+    kbm_capture_arm(&e);
+    assert(kbm_keyboard_snapshot(&e, 0, held, sizeof(held)));
+    assert(e.capture_armed && e.captured == -1);
+    kbm_capture_cancel(&e);
+    uint8_t mouse[4] = {0, 10, 0, 0};
+    assert(kbm_mouse(&e, 0, mouse, sizeof(mouse), MS(2)));
+    kbm_frame(&e, MS(2), &frame);                 /* no keyboard interrupt yet */
+    assert(frame.ly == 1 && frame.rx > 128 && frame.buttons == 0);
+    assert(kbm_keyboard(&e, 0, held, sizeof(held)));
+    assert(e.layer == KBM_LAYER_FOOT && e.ps_presses == 0);
+
+    kb(&e, 0, 0, 0);
+    kb(&e, 0, 0x09, 0);                           /* fresh F still enters car */
+    kb(&e, 0, KBM_KEY_W, 0);
+    kbm_disconnect(&e, 0);
+    uint8_t brake[8] = {0, 0, KBM_KEY_S};         /* keys changed while disconnected */
+    assert(kbm_keyboard_snapshot(&e, 0, brake, sizeof(brake)));
+    kbm_frame(&e, MS(3), &frame);
+    assert(e.layer == KBM_LAYER_VEHICLE && frame.l2 == 255 && frame.r2 == 0);
+    assert(!kbm_keyboard_snapshot(&e, 1, held, sizeof(held)));  /* other receiver */
+    kb(&e, 0, 0, 0);
+    kbm_frame(&e, MS(4), &frame);
+    assert(frame.l2 == 0 && frame.r2 == 0);
+}
+
 static void test_xbox_pad(void) {
     /* Xbox One S style: interface 0 = GIP (FF/47/D0) with OUT 0x02 + IN 0x82 */
     const uint8_t one[] = {9,2,64,0,1,1,0,0xa0,0xfa,
@@ -717,6 +758,7 @@ int main(void) {
     test_custom_profiles();
     test_xbox_pad();
     test_two_devices();
+    test_keyboard_reconnect();
     puts("PASS: keys, RE2R/Requiem defaults, combos, wheel, rate-independent mouse, capture, config INI/JSON, title DB + auto profile, vehicle layers, PS5 menu profile, stick shaping + dead-zone finder, HID parser, custom profiles import/export, Xbox pads, two keyboard/mouse devices");
     return 0;
 }

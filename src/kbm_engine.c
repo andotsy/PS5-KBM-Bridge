@@ -100,7 +100,7 @@ static int mouse_idle(const KbmEngine *e) {
     return 1;
 }
 
-int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
+static int keyboard_report(KbmEngine *e, int owner, const uint8_t *r, size_t n, int snapshot) {
     if (!r || n < 8 || owner < 0) return 0;
     /* 0x01..0x03 = ErrorRollOver/POSTFail/Undefined: keep previous state. */
     for (int i = 2; i < 8; ++i) if (r[i] >= 1 && r[i] <= 3) return 0;
@@ -114,8 +114,28 @@ int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
     memset(now, 0, sizeof(now));
     for (int b = 0; b < 8; ++b) if (r[0] & (1u << b)) now[0xE0 + b] = 1;
     for (int i = 2; i < 8; ++i) if (r[i] >= 4 && r[i] < 0xE0) now[r[i]] = 1;
-    for (int c = 0x04; c <= 0xE7; ++c) if (now[c] != e->down[c]) press_edge(e, (uint8_t)c, now[c]);
+    const uint64_t axes = KBM_OUT_LS_UP | KBM_OUT_LS_DOWN | KBM_OUT_LS_LEFT | KBM_OUT_LS_RIGHT |
+                          KBM_BTN_L2 | KBM_BTN_R2;
+    for (int c = 0x04; c <= 0xE7; ++c) {
+        if (now[c] == e->down[c]) continue;
+        if (snapshot && now[c]) {
+            /* A held key can resume a stick or trigger. A command needs a fresh press. */
+            uint64_t out = layer_table(e)[c];
+            e->down[c] = 1;
+            e->suppress[c] = !out || (out & ~axes) != 0;
+        } else {
+            press_edge(e, (uint8_t)c, now[c]);
+        }
+    }
     return 1;
+}
+
+int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
+    return keyboard_report(e, owner, r, n, 0);
+}
+
+int kbm_keyboard_snapshot(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
+    return n == 8 && keyboard_report(e, owner, r, n, 1);
 }
 
 int kbm_mouse(KbmEngine *e, int owner, const uint8_t *r, size_t n, uint64_t t_ns) {
