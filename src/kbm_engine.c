@@ -47,10 +47,38 @@ static int next_mode(const KbmEngine *e) {
     return KBM_LAYER_FOOT;
 }
 
+static int is_mouse_code(int c) { return c >= KBM_KEY_MOUSE1 && c <= KBM_KEY_WHEEL_DOWN; }
+
+static void change_mode(KbmEngine *e, uint64_t binding) {
+    if (binding & KBM_OUT_MODE_TOGGLE)
+        e->layer = e->layer == KBM_LAYER_FOOT ? KBM_LAYER_VEHICLE : KBM_LAYER_FOOT;
+    else
+        e->layer = next_mode(e);
+}
+
+static void mode_press(KbmEngine *e, uint8_t code, uint64_t binding) {
+    e->mode_hold[code] = binding;
+    if (!(uint32_t)binding && !e->mode_count) {
+        change_mode(e, binding);    /* A manual correction needs no pad button. */
+        return;
+    }
+    /* Two taps of one key within a single pad sample cannot produce two
+     * distinct button-down edges. Keep the first pending press. */
+    for (unsigned i = 0; i < e->mode_count; ++i)
+        if (e->mode_queue[i].code == code) return;
+    /* One entry per uint8_t input code, hence at most 256. */
+    e->mode_queue[e->mode_count].code = code;
+    e->mode_queue[e->mode_count++].out = binding;
+}
+
 static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
     int was = e->down[code];
     e->down[code] = (uint8_t)(now_down ? 1 : 0);
-    if (!now_down) { e->suppress[code] = 0; return; }
+    if (!now_down) {
+        e->suppress[code] = 0;
+        e->mode_hold[code] = 0;
+        return;
+    }
     if (!was && e->calib_active) {             /* dead-zone finder: any key/click stops it */
         e->calib_active = 0;
         e->suppress[code] = 1;
@@ -64,14 +92,11 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
         e->suppress[code] = 1;   /* the captured press must not reach the game */
         return;
     }
-    if (!was && e->map.has_layers) {
-        uint64_t m = layer_table(e)[code];
-        if (m & KBM_OUT_MODE_TOGGLE)
-            e->layer = e->layer == KBM_LAYER_FOOT ? KBM_LAYER_VEHICLE : KBM_LAYER_FOOT;
-        else if (m & KBM_OUT_MODE_CYCLE)
-            e->layer = next_mode(e);
-    }
-    if (!was && !e->pointer_mode && (layer_table(e)[code] & KBM_BTN_PS)) ++e->ps_presses;
+    uint64_t binding = layer_table(e)[code];
+    if (!was && e->map.has_layers && (binding & (KBM_OUT_MODE_TOGGLE | KBM_OUT_MODE_CYCLE)) &&
+        !(e->pointer_mode && is_mouse_code(code)))
+        mode_press(e, code, binding);
+    if (!was && !e->pointer_mode && (binding & KBM_BTN_PS)) ++e->ps_presses;
 }
 
 void kbm_calib_start(KbmEngine *e, uint64_t t_ns) {
@@ -81,7 +106,15 @@ void kbm_calib_start(KbmEngine *e, uint64_t t_ns) {
     e->calib_start = t_ns;
 }
 
+void kbm_set_mapping(KbmEngine *e, const KbmMapping *map) {
+    e->map = *map;
+    memset(e->mode_hold, 0, sizeof(e->mode_hold));
+    memset(e->mode_tap, 0, sizeof(e->mode_tap));
+    kbm_set_layer(e, e->layer);
+}
+
 void kbm_set_layer(KbmEngine *e, int layer) {
+    e->mode_count = 0; /* An explicit layer selection supersedes queued mode keys. */
     int ok = e->map.has_layers && layer != KBM_LAYER_FOOT && layer != KBM_LAYER_BOTH &&
              layer >= 0 && layer <= KBM_LAYER_AIR && (e->map.layers & KBM_LAYER_BIT(layer));
     e->layer = ok ? layer : KBM_LAYER_FOOT;
@@ -173,14 +206,29 @@ int kbm_mouse(KbmEngine *e, int owner, const uint8_t *r, size_t n, uint64_t t_ns
     return 1;
 }
 
+static void release_keys(KbmEngine *e, int first, int last) {
+    for (int c = first; c <= last; ++c) {
+        e->down[c] = 0;
+        e->suppress[c] = 0;
+        e->mode_hold[c] = 0;
+        e->mode_tap[c].until = 0;
+    }
+}
+
 void kbm_disconnect(KbmEngine *e, int owner) {
+    unsigned keep = 0;
+    for (unsigned i = 0; i < e->mode_count; ++i) {
+        int source = is_mouse_code(e->mode_queue[i].code) ? e->mouse_owner : e->keyboard_owner;
+        if (source != owner) e->mode_queue[keep++] = e->mode_queue[i];
+    }
+    e->mode_count = keep;
     if (e->keyboard_owner == owner) {
         e->keyboard_owner = -1;
-        for (int c = 0x04; c <= 0xE7; ++c) { e->down[c] = 0; e->suppress[c] = 0; }
+        release_keys(e, 0x04, 0xE7);
     }
     if (e->mouse_owner == owner) {
         e->mouse_owner = -1;
-        for (int c = KBM_KEY_MOUSE1; c <= KBM_KEY_MOUSE5; ++c) { e->down[c] = 0; e->suppress[c] = 0; }
+        release_keys(e, KBM_KEY_MOUSE1, KBM_KEY_MOUSE5);
         e->ring_n = 0;
         e->wheel_up_until = e->wheel_down_until = 0;
     }
@@ -243,7 +291,6 @@ static int stick_axis(long v_milli, long sens_pct, int ratio_pct, int deadzone) 
     return (int)(s < 0 ? -out : out);
 }
 
-static int is_mouse_code(int c) { return c >= KBM_KEY_MOUSE1 && c <= KBM_KEY_WHEEL_DOWN; }
 
 /* Menus: every `step` mouse counts on the dominant axis = one D-pad press
  * (60 ms down, at most ~9 steps per second). Stale motion is dropped. */
@@ -281,12 +328,30 @@ static uint32_t mouse_dpad_step(KbmEngine *e, uint64_t t_ns) {
 void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     memset(o, 0, sizeof(*o));
     const int ptr = e->pointer_mode;
-    const uint64_t *tab = layer_table(e);
     uint64_t mask = 0;
+    for (unsigned i = 0; i < e->mode_count; ++i) {
+        uint64_t binding = e->mode_queue[i].out;
+        uint32_t buttons = (uint32_t)binding;
+        uint8_t code = e->mode_queue[i].code;
+        if (ptr && is_mouse_code(code)) continue;
+        if (!buttons || (buttons & ~(e->previous_buttons | (uint32_t)mask))) {
+            change_mode(e, binding);
+            if (buttons && !e->down[code]) {
+                /* A completed tap recovered between pad reports needs to span
+                 * a 30 Hz game frame, even when the bridge runs at 250 Hz. */
+                e->mode_tap[code].buttons = buttons;
+                e->mode_tap[code].until = t_ns + 40000000ull;
+            }
+        }
+        mask |= binding;
+    }
+    e->mode_count = 0;
+    const uint64_t *tab = layer_table(e);
     for (int c = 0; c < 256; ++c) {
-        if (!e->down[c] || e->suppress[c]) continue;
         if (ptr && is_mouse_code(c)) continue;   /* pointer mode owns the mouse */
-        mask |= tab[c];
+        if (t_ns < e->mode_tap[c].until) mask |= e->mode_tap[c].buttons;
+        if (!e->down[c] || e->suppress[c]) continue;
+        mask |= e->mode_hold[c] ? e->mode_hold[c] : tab[c];
     }
     if (ptr) {
         if (e->down[KBM_KEY_MOUSE1] && !e->suppress[KBM_KEY_MOUSE1]) mask |= KBM_BTN_CROSS;   /* click */
@@ -297,7 +362,8 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
         if (e->map.mouse_dpad) mask |= mouse_dpad_step(e, t_ns);
     }
 
-    o->buttons = (uint32_t)(mask & 0xffffffffu);
+    o->buttons = (uint32_t)mask;
+    e->previous_buttons = o->buttons;
     if (o->buttons & KBM_BTN_L2) o->l2 = 255;
     if (o->buttons & KBM_BTN_R2) o->r2 = 255;
 

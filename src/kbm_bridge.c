@@ -236,8 +236,7 @@ static void apply_profile_locked(const char *title) {
     KbmMapping m;
     kbm_profile_to_mapping(p, &m);
     m.pointer_sens = g_cfg.pointer_sens;
-    g_engine.map = m;
-    kbm_set_layer(&g_engine, g_engine.layer);   /* back to on foot if this profile has no layers */
+    kbm_set_mapping(&g_engine, &m);
     g_rt.has_layers = m.has_layers ? (int)m.layers : 0;
     g_rt.layer = g_engine.layer;
     g_rt.hz = kbm_config_effective_hz(&g_cfg);
@@ -423,7 +422,12 @@ static void *inject_thread(void *unused) {
         ScePadData pad;
         uint64_t now = mono_ns(), evt;
         pthread_mutex_lock(&g_lock);
+        int old_layer = g_engine.layer;
         kbm_frame(&g_engine, now, &f);
+        if (g_engine.layer != old_layer) {
+            g_rt.layer = g_engine.layer;
+            KLOG("MODE -> %s (controller frame)\n", layer_name(g_engine.layer));
+        }
         kbm_pad_merge(&f, &g_pad);               /* Xbox controller on top of keyboard/mouse */
         /* PS leaves the browser: hand the mouse back to the camera */
         if (g_engine.pointer_mode && (f.buttons & KBM_BTN_PS)) set_pointer_locked(0, "PS button");

@@ -76,6 +76,12 @@ typedef struct {
     KbmMapping map;
     uint8_t down[256];       /* raw state of every input code */
     uint8_t suppress[256];   /* ignore until released (used after capture) */
+    /* A mode key keeps its original binding until released. */
+    uint64_t mode_hold[256];
+    struct { uint64_t out; uint8_t code; } mode_queue[256];
+    unsigned mode_count;
+    uint32_t previous_buttons;
+    struct { uint64_t until; uint32_t buttons; } mode_tap[256];
     int keyboard_owner, mouse_owner;
     struct { uint64_t t; int16_t dx, dy; } ring[KBM_MOUSE_RING];
     unsigned ring_n, ring_head;
@@ -108,6 +114,7 @@ int  kbm_keyboard_snapshot(KbmEngine *e, int owner, const uint8_t *report, size_
 int  kbm_mouse(KbmEngine *e, int owner, const uint8_t *report, size_t n, uint64_t t_ns);
 void kbm_disconnect(KbmEngine *e, int owner);
 void kbm_reset_motion(KbmEngine *e);
+void kbm_set_mapping(KbmEngine *e, const KbmMapping *map);
 void kbm_set_layer(KbmEngine *e, int layer);
 void kbm_calib_start(KbmEngine *e, uint64_t t_ns);
 #define KBM_CALIB_STEP_NS   60000000ull   /* one stick unit every 60 ms */

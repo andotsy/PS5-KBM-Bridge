@@ -20,6 +20,14 @@ static void kb(KbmEngine *e, uint8_t mods, uint8_t k1, uint8_t k2) {
     assert(kbm_keyboard(e, 0, r, 8));
 }
 
+static void tap_mode_key(KbmEngine *e, uint8_t code) {
+    KbmFrame f;
+    kb(e, 0, code, 0);
+    kbm_frame(e, 0, &f);
+    kb(e, 0, 0, 0);
+    kbm_frame(e, 0, &f);
+}
+
 static void test_keys(void) {
     assert(kbm_key_from_name("w") == 0x1a && kbm_key_from_name("LSHIFT") == 0xe1);
     assert(kbm_key_from_name("mouse2") == KBM_KEY_MOUSE2 && kbm_key_from_name("") == 0);
@@ -318,7 +326,7 @@ static void test_vehicle_layers(void) {
     uint8_t m2[4] = {2, 0, 0, 0}; kbm_mouse(&e, 0, m2, 4, 6); kbm_frame(&e, 6, &f);
     assert(!(f.buttons & KBM_BTN_L2));                     /* right click does nothing in the car */
     uint8_t m0[4] = {0, 0, 0, 0}; kbm_mouse(&e, 0, m0, 4, 7);
-    kb(&e, 0, F, 0); kb(&e, 0, 0, 0);                      /* exit vehicle */
+    tap_mode_key(&e, F);                      /* exit vehicle */
     assert(e.layer == KBM_LAYER_FOOT);
     /* B cycles on foot -> car -> bike -> aircraft -> on foot */
     assert(e.map.layers == (KBM_LAYER_BIT(KBM_LAYER_VEHICLE) | KBM_LAYER_BIT(KBM_LAYER_BIKE) | KBM_LAYER_BIT(KBM_LAYER_AIR)));
@@ -332,19 +340,19 @@ static void test_vehicle_layers(void) {
     assert((f.buttons & KBM_BTN_R2) && f.ly < 128);                                             /* climb + pitch */
     kb(&e, 0, 0x14, 0); kbm_frame(&e, 23, &f); assert(f.buttons == KBM_BTN_L1);                 /* Q = rudder left */
     kb(&e, 0, 0, 0);
-    kb(&e, 0, F, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);                         /* F out of any vehicle */
+    tap_mode_key(&e, F); assert(e.layer == KBM_LAYER_FOOT);                         /* F out of any vehicle */
     kb(&e, 0, B, 0); kb(&e, 0, 0, 0); kb(&e, 0, B, 0); kb(&e, 0, 0, 0);
     kb(&e, 0, B, 0); kb(&e, 0, 0, 0); kb(&e, 0, B, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);
     kbm_set_layer(&e, KBM_LAYER_AIR); assert(e.layer == KBM_LAYER_AIR);
     kbm_set_layer(&e, KBM_LAYER_BOTH); assert(e.layer == KBM_LAYER_FOOT);
     /* the mode key also works with the browser cursor on (it follows the Triangle press) */
-    e.pointer_mode = 1; kb(&e, 0, F, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_VEHICLE);
-    kb(&e, 0, F, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);
+    e.pointer_mode = 1; tap_mode_key(&e, F); assert(e.layer == KBM_LAYER_VEHICLE);
+    tap_mode_key(&e, F); assert(e.layer == KBM_LAYER_FOOT);
     e.pointer_mode = 0;
     /* Classic scheme variant: same keys, classic buttons */
     {
         KbmEngine k; kbm_init(&k); load_profile(&k, &c, "gta_trilogy_classic");
-        kb(&k, 0, F, 0); kb(&k, 0, 0, 0); assert(k.layer == KBM_LAYER_VEHICLE);
+        tap_mode_key(&k, F); assert(k.layer == KBM_LAYER_VEHICLE);
         kb(&k, 0, W, 0); kbm_frame(&k, 9, &f); assert(f.buttons == KBM_BTN_CROSS);   /* accelerate = Cross */
         kb(&k, 0, 0x16, 0); kbm_frame(&k, 9, &f); assert(f.buttons == KBM_BTN_SQUARE); /* brake = Square */
         kb(&k, 0, 0, 0);
@@ -361,7 +369,7 @@ static void test_vehicle_layers(void) {
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 1, &f); assert(f.buttons == KBM_BTN_CROSS);                  /* Space: jump */
         kb(&s, 0x02, 0, 0); kbm_frame(&s, 2, &f); assert(f.buttons == KBM_BTN_L3);               /* Shift: run */
         kb(&s, 0, 0, 0);
-        kb(&s, 0, F, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_VEHICLE);
+        tap_mode_key(&s, F); assert(s.layer == KBM_LAYER_VEHICLE);
         kb(&s, 0, W, 0); kbm_frame(&s, 3, &f); assert(f.buttons == KBM_BTN_R2 && f.ly == 128);         /* accelerate */
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 4, &f); assert(f.buttons == KBM_BTN_CROSS);                  /* handbrake */
         kb(&s, 0, 0, 0);
@@ -371,7 +379,7 @@ static void test_vehicle_layers(void) {
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_AIR);
         kb(&s, 0, A, 0); kbm_frame(&s, 6, &f); assert(f.buttons == KBM_BTN_SQUARE && f.lx == 128);     /* rudder left */
         kb(&s, 0, 0, 0);
-        kb(&s, 0, F, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_FOOT);
+        tap_mode_key(&s, F); assert(s.layer == KBM_LAYER_FOOT);
     }
     /* GTA V: same idea, PC-style driving */
     {
@@ -379,7 +387,7 @@ static void test_vehicle_layers(void) {
         assert(v.map.has_layers);
         const uint8_t LSHIFT_MOD = 0x02;                   /* left shift in the modifier byte */
         kb(&v, 0, W, 0); kbm_frame(&v, 1, &f); assert(f.ly < 128 && !(f.buttons & KBM_BTN_R2));
-        kb(&v, 0, F, 0); kb(&v, 0, 0, 0); assert(v.layer == KBM_LAYER_VEHICLE);
+        tap_mode_key(&v, F); assert(v.layer == KBM_LAYER_VEHICLE);
         kb(&v, 0, W, 0); kbm_frame(&v, 2, &f); assert((f.buttons & KBM_BTN_R2) && f.ly == 128);
         kb(&v, 0, SPACE, 0); kbm_frame(&v, 3, &f); assert(f.buttons == KBM_BTN_R1);   /* handbrake */
         kb(&v, LSHIFT_MOD, 0, 0); kbm_frame(&v, 4, &f); assert(f.buttons == 0);        /* no sprint in a car */
@@ -387,7 +395,7 @@ static void test_vehicle_layers(void) {
         uint8_t both[4] = {3, 0, 0, 0}; kbm_mouse(&v, 0, both, 4, 5); kbm_frame(&v, 5, &f);
         assert((f.buttons & KBM_BTN_L1) && (f.buttons & KBM_BTN_R1) && !(f.buttons & (KBM_BTN_L2 | KBM_BTN_R2)));  /* drive-by */
         uint8_t none[4] = {0, 0, 0, 0}; kbm_mouse(&v, 0, none, 4, 6);
-        kb(&v, 0, F, 0); kb(&v, 0, 0, 0); assert(v.layer == KBM_LAYER_FOOT);
+        tap_mode_key(&v, F); assert(v.layer == KBM_LAYER_FOOT);
         kbm_mouse(&v, 0, both, 4, 7); kbm_frame(&v, 7, &f);
         assert((f.buttons & KBM_BTN_R2) && (f.buttons & KBM_BTN_L2));                  /* on foot: aim + fire */
         kbm_mouse(&v, 0, none, 4, 8);
@@ -403,7 +411,7 @@ static void test_vehicle_layers(void) {
         kb(&v, 0, 0x5c, 0); kbm_frame(&v, 14, &f); assert(f.lx < 128 && !f.buttons);                   /* numpad 4: roll left */
         kb(&v, 0, 0x0a, 0); kbm_frame(&v, 15, &f); assert(f.buttons == KBM_BTN_L3);                    /* G: landing gear */
         kb(&v, 0, 0, 0);
-        kb(&v, 0, F, 0); kb(&v, 0, 0, 0); assert(v.layer == KBM_LAYER_FOOT);
+        tap_mode_key(&v, F); assert(v.layer == KBM_LAYER_FOOT);
         kb(&v, 0, 0x39, 0); kbm_frame(&v, 16, &f); assert(f.buttons == (KBM_BTN_L3 | KBM_BTN_R3));     /* Caps Lock on foot: special */
         kb(&v, 0, 0, 0);
     }
@@ -689,7 +697,7 @@ static void test_keyboard_reconnect(void) {
     assert(e.layer == KBM_LAYER_FOOT && e.ps_presses == 0);
 
     kb(&e, 0, 0, 0);
-    kb(&e, 0, 0x09, 0);                           /* fresh F still enters car */
+    tap_mode_key(&e, 0x09);                         /* fresh F still enters car */
     kb(&e, 0, KBM_KEY_W, 0);
     kbm_disconnect(&e, 0);
     uint8_t brake[8] = {0, 0, KBM_KEY_S};         /* keys changed while disconnected */
@@ -700,6 +708,71 @@ static void test_keyboard_reconnect(void) {
     kb(&e, 0, 0, 0);
     kbm_frame(&e, MS(4), &frame);
     assert(frame.l2 == 0 && frame.r2 == 0);
+}
+
+static void test_mode_button_delivery(void) {
+    KbmEngine e;
+    KbmFrame f;
+    kbm_init(&e);
+    const uint8_t enter = kbm_key_from_name("E"), fix = kbm_key_from_name("F6");
+    e.map.has_layers = 1;
+    e.map.layers = KBM_LAYER_BIT(KBM_LAYER_VEHICLE);
+    e.map.out[KBM_KEY_W] = KBM_OUT_LS_UP;
+    e.map.out_veh[KBM_KEY_W] = KBM_BTN_R2;
+    e.map.out[enter] = KBM_BTN_TRIANGLE | KBM_OUT_MODE_TOGGLE;
+    e.map.out_veh[enter] = KBM_BTN_L3;
+    e.map.out[fix] = e.map.out_veh[fix] = KBM_OUT_MODE_TOGGLE;
+
+    /* Two short taps before a pad sample have only one visible button edge. */
+    kb(&e, 0, KBM_KEY_W, enter);
+    kb(&e, 0, KBM_KEY_W, 0);
+    kb(&e, 0, KBM_KEY_W, enter);
+    kb(&e, 0, KBM_KEY_W, 0);
+    kbm_frame(&e, MS(4), &f);
+    assert(e.layer == KBM_LAYER_VEHICLE && f.buttons == (KBM_BTN_TRIANGLE | KBM_BTN_R2));
+    assert(f.ly == 128 && f.r2 == 255);
+    for (int ms = 8; ms < 44; ms += 4) {
+        kbm_frame(&e, MS(ms), &f);
+        assert(f.buttons == (KBM_BTN_TRIANGLE | KBM_BTN_R2));
+    }
+    kbm_frame(&e, MS(44), &f);
+    assert(f.buttons == KBM_BTN_R2);
+    kb(&e, 0, KBM_KEY_W, enter);
+    kbm_frame(&e, MS(48), &f);
+    assert(e.layer == KBM_LAYER_VEHICLE && f.buttons == (KBM_BTN_L3 | KBM_BTN_R2));
+
+    kb(&e, 0, KBM_KEY_W, fix);
+    kbm_frame(&e, MS(52), &f);
+    assert(e.layer == KBM_LAYER_FOOT && !f.buttons && f.ly == 1);
+    kb(&e, 0, KBM_KEY_W, enter);
+    kbm_frame(&e, MS(56), &f);
+    kbm_frame(&e, MS(60), &f);
+    assert(f.buttons == (KBM_BTN_TRIANGLE | KBM_BTN_R2)); /* held E never becomes horn */
+    kb(&e, 0, 0, 0);
+    kbm_frame(&e, MS(64), &f);
+    assert(!f.buttons && f.ly == 128);
+
+    kbm_set_layer(&e, KBM_LAYER_FOOT);
+    kb(&e, 0, enter, 0);
+    kbm_disconnect(&e, 0);
+    kbm_frame(&e, MS(68), &f);
+    assert(!f.buttons && e.layer == KBM_LAYER_FOOT);
+    kb(&e, 0, enter, 0);
+    /* A mouse unplug must leave the keyboard's pending entry intact. */
+    uint8_t mouse[4] = {0};
+    assert(kbm_mouse(&e, 1, mouse, sizeof(mouse), MS(70)));
+    kbm_disconnect(&e, 1);
+    kbm_frame(&e, MS(72), &f);
+    assert(f.buttons == KBM_BTN_TRIANGLE && e.layer == KBM_LAYER_VEHICLE);
+    kb(&e, 0, 0, 0);
+    kbm_frame(&e, MS(76), &f);
+    kbm_set_layer(&e, KBM_LAYER_FOOT);
+    kb(&e, 0, enter, 0);
+    KbmMapping replacement;
+    kbm_mapping_defaults(&replacement);
+    kbm_set_mapping(&e, &replacement);
+    kbm_frame(&e, MS(80), &f);
+    assert(!f.buttons && e.layer == KBM_LAYER_FOOT);
 }
 
 static void test_xbox_pad(void) {
@@ -759,6 +832,7 @@ int main(void) {
     test_xbox_pad();
     test_two_devices();
     test_keyboard_reconnect();
+    test_mode_button_delivery();
     puts("PASS: keys, RE2R/Requiem defaults, combos, wheel, rate-independent mouse, capture, config INI/JSON, title DB + auto profile, vehicle layers, PS5 menu profile, stick shaping + dead-zone finder, HID parser, custom profiles import/export, Xbox pads, two keyboard/mouse devices");
     return 0;
 }
